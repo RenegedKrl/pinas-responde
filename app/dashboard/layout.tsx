@@ -14,6 +14,7 @@ export default async function DashLayout({ children }: { children: React.ReactNo
         <Link href="/dashboard/automations">Automações</Link>
         <Link href="/dashboard/posts">Postagens</Link>
         <Link href="/dashboard/contacts">Contatos</Link>
+        <Link href="/dashboard/linkedin">LinkedIn</Link>
         <Link href="/dashboard/logs">Atividade</Link>
         <div style={{ flex: 1 }} />
         <div className="muted" style={{ fontSize: 12, padding: "0 12px" }}>{user.email}</div>
