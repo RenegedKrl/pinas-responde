@@ -19,7 +19,7 @@ export type ParsedComment = {
 const SUBJECT_RULES: { re: RegExp; kind: ParsedComment["kind"] }[] = [
   { re: /^(.+?)\s+(?:mencionou você|mentioned you)/i, kind: "mention" },
   { re: /^(.+?)\s+(?:respondeu (?:ao|a) seu comentário|replied to your comment)/i, kind: "reply" },
-  { re: /^(.+?)\s+(?:e mais \d+.*?|and \d+ others?\s+)?(?:comentou|comentaram|commented)/i, kind: "comment" },
+  { re: /^(.+?)\s+(?:e mais \d+.*?|and \d+ others?\s+)?(?:comentou|comentaram|commented)(?:\s+(?:em|na|no|on))?\s+(?:sua|seu|your)\b/i, kind: "comment" },
 ];
 
 export function isCommentEmail(subject: string) {

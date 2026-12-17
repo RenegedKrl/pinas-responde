@@ -27,6 +27,10 @@
  *    Ele cria o gatilho de 1 em 1 minuto e já processa os e-mails dos últimos 2 dias.
  */
 
+// Preencha aqui OU nas propriedades do script (PINAS_URL / PINAS_SECRET)
+var PINAS_URL = '';
+var PINAS_SECRET = '';
+
 // Assuntos pt/en: "comentou", "comentaram", "mencionou você", "respondeu ao seu comentário"
 var QUERY = 'from:linkedin.com newer_than:2d {subject:comentou subject:comentaram subject:mencionou subject:respondeu subject:commented subject:mentioned subject:replied}';
 
@@ -38,7 +42,7 @@ function instalar() {
 
 function verificar() {
   var props = PropertiesService.getScriptProperties();
-  var url = props.getProperty('PINAS_URL'), secret = props.getProperty('PINAS_SECRET');
+  var url = PINAS_URL || props.getProperty('PINAS_URL'), secret = PINAS_SECRET || props.getProperty('PINAS_SECRET');
   if (!url || !secret) throw new Error('Defina PINAS_URL e PINAS_SECRET nas propriedades do script');
   var done = JSON.parse(props.getProperty('enviados') || '[]');
 
