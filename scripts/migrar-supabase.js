@@ -18,7 +18,7 @@ function env(file) {
   return out;
 }
 
-// pergunta sem mostrar o que foi colado
+// pergunta mostrando só asteriscos
 function ask(label) {
   return new Promise((res) => {
     process.stdout.write(label);
@@ -31,11 +31,11 @@ function ask(label) {
         if (c === "\r" || c === "\n") {
           if (!v.trim()) continue;
           i.setRawMode(false); i.pause(); i.off("data", on);
-          process.stdout.write(" ok\n");
+          process.stdout.write(`  (${v.trim().length} caracteres)\n`);
           return res(v.trim());
         }
-        if (c === "\b" || c === "\x7f") v = v.slice(0, -1);
-        else v += c;
+        if (c === "\b" || c === "\x7f") { if (v) { v = v.slice(0, -1); process.stdout.write("\b \b"); } }
+        else if (c >= " ") { v += c; process.stdout.write("*"); }
       }
     };
     i.on("data", on);
@@ -115,15 +115,29 @@ async function copyTables() {
 }
 
 (async () => {
-  console.log("As chaves estão em Project Settings > API Keys do projeto Pinas. Nada do que você colar aparece aqui.\n");
-  const pub = await ask("1) Cole a chave PÚBLICA (publishable ou anon) e aperte Enter:");
-  const sec = await ask("2) Cole a chave SECRETA (secret ou service_role) e aperte Enter:");
-  if (pub === sec) throw new Error("As duas chaves são iguais");
-  if (/^sb_secret_/.test(pub)) throw new Error("A primeira chave é a secreta: rode de novo na ordem certa");
-  const r = await fetch(`${urlB}/auth/v1/settings`, { headers: { apikey: pub } });
-  if (!r.ok) throw new Error("Chave pública recusada pelo projeto novo");
-  b = createClient(urlB, sec, opt);
-  const have = new Set(ok(await b.auth.admin.listUsers(), "chave secreta").users.map((u) => u.id));
+  console.log("As chaves estão em Project Settings > API Keys do projeto Pinas. Só aparecem asteriscos aqui.\n");
+  // aceita a chave mesmo se vier com aspas, espaços ou colada duas vezes
+  const pick = (v, kind) => (v.match(new RegExp(`sb_${kind}_(?:(?!sb_)[\\w-])+`)) || v.match(/eyJ[\w-]+\.[\w-]+\.[\w-]+?(?=eyJ|[^\w-]|$)/) || [""])[0];
+  let pub, sec, have;
+  for (;;) {
+    const v = await ask("1) Cole a chave PÚBLICA (começa com sb_publishable_) e aperte Enter:\n   ");
+    pub = pick(v, "publishable");
+    if (/sb_secret_/.test(v)) { console.log("   Essa é a SECRETA. Copie a da parte Publishable key."); continue; }
+    if (!pub) { console.log("   Isso não é uma chave. Use o ícone de copiar ao lado de sb_publishable_ e cole de novo."); continue; }
+    const r = await fetch(`${urlB}/auth/v1/settings`, { headers: { apikey: pub } });
+    if (r.ok) { console.log("   Chave pública certa!\n"); break; }
+    console.log(`   O projeto Pinas não aceitou essa chave (código ${r.status}). Copie pelo ícone, inteira, e cole só uma vez.`);
+  }
+  for (;;) {
+    const v = await ask("2) Cole a chave SECRETA (começa com sb_secret_) e aperte Enter:\n   ");
+    sec = pick(v, "secret");
+    if (/sb_publishable_/.test(v)) { console.log("   Essa é a PÚBLICA. Copie a da parte Secret keys."); continue; }
+    if (!sec) { console.log("   Isso não é uma chave. Use o ícone de copiar ao lado de sb_secret_ e cole de novo."); continue; }
+    b = createClient(urlB, sec, opt);
+    const r = await b.auth.admin.listUsers();
+    if (!r.error) { have = new Set(r.data.users.map((u) => u.id)); console.log("   Chave secreta certa!\n"); break; }
+    console.log(`   O projeto Pinas não aceitou essa chave (${r.error.message}). Copie pelo ícone e cole só uma vez.`);
+  }
   let pw;
   for (;;) {
     pw = await ask("3) Crie a senha do painel (mínimo 8 caracteres):");
