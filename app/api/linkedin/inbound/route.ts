@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
 
   const sb = supabaseAdmin();
   const { data: rules, error: rulesError } = await sb.from("linkedin_keywords")
-    .select("keywords, message").eq("user_id", userId).eq("active", true).order("created_at");
+    .select("keywords, message, post_id").eq("user_id", userId).eq("active", true).order("created_at");
   if (rulesError) return NextResponse.json({ error: rulesError.message }, { status: 500 });
   const hit = matchRule(p, rules ?? []);
 

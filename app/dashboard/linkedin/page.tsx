@@ -10,7 +10,7 @@ export default async function Linkedin() {
     sb.from("linkedin_comments")
     .select("matched_keyword, id, kind, author_name, others_count, comment_text, profile_url, post_url, suggested_message, status, received_at")
     .order("received_at", { ascending: false }).limit(300),
-    sb.from("linkedin_keywords").select("id, keywords, message, active").order("created_at"),
+    sb.from("linkedin_keywords").select("id, keywords, message, active, post_url, post_name").order("created_at"),
   ]);
   return (
     <>

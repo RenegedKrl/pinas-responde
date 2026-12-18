@@ -113,11 +113,22 @@ export function suggestMessage(p: Pick<ParsedComment, "author_name" | "comment_t
 }
 
 // Palavra-chave cadastrada no painel: devolve a mensagem dela, já com o nome
-export type KeywordRule = { keywords: string[]; message: string };
+export type KeywordRule = { keywords: string[]; message: string; post_id?: string | null };
 
-export function matchRule(p: Pick<ParsedComment, "author_name" | "comment_text">, rules: KeywordRule[]) {
+// Número do post, em qualquer formato de link: /feed/update/urn:li:activity:N ou /posts/...-activity-N-xxxx
+export function postId(url: string | null): string | null {
+  if (!url) return null;
+  let u = url;
+  try { u = decodeURIComponent(url); } catch { /* link mal formado: usa como veio */ }
+  return u.match(/(?:activity|ugcPost|share)[:-](\d{15,})/)?.[1] ?? null;
+}
+
+export function matchRule(p: Pick<ParsedComment, "author_name" | "comment_text" | "post_url">, rules: KeywordRule[]) {
   if (!p.comment_text) return null;
-  for (const r of rules) {
+  const id = postId(p.post_url);
+  // primeiro as palavras deste post, depois as que valem para todos
+  const order = [...rules.filter((r) => r.post_id && r.post_id === id), ...rules.filter((r) => !r.post_id)];
+  for (const r of order) {
     const keyword = r.keywords.find((k) => k.trim() && matchesKeyword(p.comment_text!, [k]));
     if (!keyword) continue;
     const nome = (p.author_name ?? "").split(" ")[0];
