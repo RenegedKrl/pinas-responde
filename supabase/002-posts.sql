@@ -1,4 +1,5 @@
 -- Postagens agendadas. Rode no SQL Editor depois do schema.sql
+-- ANTES DE RODAR: troque o endereço em app_url, no final deste arquivo, pelo do SEU app.
 
 create table if not exists posts (
   id uuid primary key default gen_random_uuid(),
@@ -26,6 +27,17 @@ create policy own_posts on posts for all using (auth.uid() = user_id) with check
 -- Agendador: chama o publicador a cada minuto (pg_cron + pg_net, grátis no Supabase)
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
-select cron.unschedule('pinas-publish') where exists (select 1 from cron.job where jobname = 'pinas-publish');
-select cron.schedule('pinas-publish', '* * * * *',
-  $$ select net.http_get('https://pinaschat.vercel.app/api/cron/publish?src=v2') $$);
+do $do$
+declare
+  app_url text := 'https://SEU-APP.vercel.app';  -- <<< troque pelo endereço do seu app
+begin
+  app_url := rtrim(trim(app_url), '/');
+  if app_url like '%SEU' || '-APP%' or app_url !~ '^https://[^/[:space:]]+$' then
+    raise exception 'Troque app_url em 002-posts.sql pelo endereço do seu app (ex.: https://meu-app.vercel.app)';
+  end if;
+  if exists (select 1 from cron.job where jobname = 'pinas-publish') then
+    perform cron.unschedule('pinas-publish');
+  end if;
+  perform cron.schedule('pinas-publish', '* * * * *',
+    format('select net.http_get(%L)', app_url || '/api/cron/publish?src=v2'));
+end $do$;

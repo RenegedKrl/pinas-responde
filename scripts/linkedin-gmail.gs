@@ -1,7 +1,7 @@
 /**
  * Pinas: avisos de comentário do LinkedIn -> painel (aba LinkedIn)
  *
- * Roda no Google Apps Script DA CONTA DO KAUÊ (script.google.com), só com permissão
+ * Roda no Google Apps Script da SUA conta Google (script.google.com), só com permissão
  * de LEITURA do Gmail. Não toca no LinkedIn: só lê o e-mail de notificação que o
  * LinkedIn já manda e envia nome, comentário e links pro painel.
  *
@@ -21,7 +21,7 @@
  *      "runtimeVersion": "V8"
  *    }
  * 4. Configurações do projeto > Propriedades do script:
- *      PINAS_URL    = https://pinaschat.vercel.app/api/linkedin/inbound
+ *      PINAS_URL    = https://SEU-APP.vercel.app/api/linkedin/inbound
  *      PINAS_SECRET = (o mesmo LINKEDIN_INBOUND_SECRET da Vercel)
  * 5. Rode "instalar" uma vez e autorize (é a sua conta, só leitura do Gmail).
  *    Ele cria o gatilho de 1 em 1 minuto e já processa os e-mails dos últimos 2 dias.
