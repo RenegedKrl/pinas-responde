@@ -5,6 +5,7 @@ import { supabaseBrowser } from "@/lib/supabase-browser";
 type Item = {
   id: string; kind: string; author_name: string | null; others_count: number; comment_text: string | null;
   profile_url: string | null; post_url: string | null; suggested_message: string | null; status: string; received_at: string;
+  matched_keyword: string | null;
 };
 
 const KIND: Record<string, string> = { comment: "comentou", mention: "mencionou você", reply: "respondeu seu comentário" };
@@ -24,7 +25,9 @@ export default function LinkedinList({ initial }: { initial: Item[] }) {
     setTimeout(() => setCopied(null), 1500);
   }
 
-  const shown = items.filter((i) => filter === "todos" || i.status === "pendente");
+  // quem usou uma palavra-chave aparece primeiro entre os pendentes
+  const hot = (i: Item) => (i.status === "pendente" && i.matched_keyword ? 0 : 1);
+  const shown = items.filter((i) => filter === "todos" || i.status === "pendente").sort((x, y) => hot(x) - hot(y));
   const pend = items.filter((i) => i.status === "pendente").length;
 
   return (
@@ -35,12 +38,13 @@ export default function LinkedinList({ initial }: { initial: Item[] }) {
       </div>
       <div className="grid">
         {shown.map((i) => (
-          <div key={i.id} className="card">
+          <div key={i.id} className="card" style={hot(i) === 0 ? { borderColor: "var(--brand)" } : undefined}>
             <div className="row" style={{ justifyContent: "space-between" }}>
               <div>
                 <b>{i.author_name ?? "Alguém"}</b>{i.others_count > 0 && <span className="muted"> e mais {i.others_count}</span>}
                 <span className="muted"> {KIND[i.kind] ?? "comentou"} · {new Date(i.received_at).toLocaleString("pt-BR")}</span>
               </div>
+              {i.matched_keyword && <span className="chip">Palavra: {i.matched_keyword}</span>}
               <span className={`badge ${i.status === "respondido" ? "badge-on" : ""}`}>{i.status}</span>
             </div>
             {i.comment_text && <p style={{ margin: "10px 0", whiteSpace: "pre-wrap" }}>“{i.comment_text}”</p>}

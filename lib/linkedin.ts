@@ -1,6 +1,6 @@
 // Lê o e-mail de notificação do LinkedIn ("Fulano comentou sua publicação")
 // e monta a mensagem pronta pro privado. Nada aqui fala com o LinkedIn.
-import { normalize, pick } from "./text";
+import { matchesKeyword, normalize, pick } from "./text";
 
 export type LinkedinEmail = {
   id: string; subject: string; from?: string; date?: string; plain?: string; html?: string;
@@ -112,8 +112,17 @@ export function suggestMessage(p: Pick<ParsedComment, "author_name" | "comment_t
   return `${oi}, ${nome}, ${pick(TUDO)} Vi que você comentou no meu post. Você cuida do marketing aí na empresa ou é mais curiosidade mesmo?`;
 }
 
-// Fluxo do mapa (post m4): quando a pessoa responde no privado
-export const MAPA_ABERTURA = (nome: string) =>
-  `Opa, ${nome}, tudo certo? Pra eu montar o esquema da sua clínica e te mostrar o que falta, me responde 3 coisas rapidinho?`;
-export const MAPA_PERGUNTAS =
-  "1. Hoje vocês anunciam no Instagram, no Google, nos dois ou ainda não anunciam?\n2. O anúncio leva direto pro WhatsApp ou passa por um site antes?\n3. Quem responde o WhatsApp, e mais ou menos em quanto tempo?";
+// Palavra-chave cadastrada no painel: devolve a mensagem dela, já com o nome
+export type KeywordRule = { keywords: string[]; message: string };
+
+export function matchRule(p: Pick<ParsedComment, "author_name" | "comment_text">, rules: KeywordRule[]) {
+  if (!p.comment_text) return null;
+  for (const r of rules) {
+    const keyword = r.keywords.find((k) => k.trim() && matchesKeyword(p.comment_text!, [k]));
+    if (!keyword) continue;
+    const nome = (p.author_name ?? "").split(" ")[0];
+    const message = nome ? r.message.replace(/\{nome\}/gi, nome) : r.message.replace(/,?\s*\{nome\}/gi, "");
+    return { keyword, message };
+  }
+  return null;
+}

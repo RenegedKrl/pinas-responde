@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { safeEqual } from "@/lib/crypto";
 import { supabaseAdmin } from "@/lib/supabase-server";
-import { parseLinkedinEmail, suggestMessage, type LinkedinEmail } from "@/lib/linkedin";
+import { matchRule, parseLinkedinEmail, suggestMessage, type LinkedinEmail } from "@/lib/linkedin";
 
 export const runtime = "nodejs";
 
@@ -22,15 +22,21 @@ export async function POST(req: NextRequest) {
   const p = parseLinkedinEmail(e, process.env.LINKEDIN_OWN_SLUG);
   if (!p) return NextResponse.json({ skipped: "não é comentário" });
 
+  const sb = supabaseAdmin();
+  const { data: rules, error: rulesError } = await sb.from("linkedin_keywords")
+    .select("keywords, message").eq("user_id", userId).eq("active", true).order("created_at");
+  if (rulesError) return NextResponse.json({ error: rulesError.message }, { status: 500 });
+  const hit = matchRule(p, rules ?? []);
+
   const row = {
     user_id: userId,
     email_id: e.id,
     ...p,
-    suggested_message: suggestMessage(p),
+    suggested_message: hit?.message ?? suggestMessage(p),
+    matched_keyword: hit?.keyword ?? null,
     subject: e.subject.slice(0, 300),
     received_at: e.date ? new Date(e.date).toISOString() : new Date().toISOString(),
   };
-  const sb = supabaseAdmin();
   const { data, error } = await sb.from("linkedin_comments")
     .upsert(row, { onConflict: "user_id,email_id", ignoreDuplicates: true }).select("id");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
