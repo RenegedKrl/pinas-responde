@@ -28,4 +28,4 @@ create extension if not exists pg_cron;
 create extension if not exists pg_net;
 select cron.unschedule('pinas-publish') where exists (select 1 from cron.job where jobname = 'pinas-publish');
 select cron.schedule('pinas-publish', '* * * * *',
-  $$ select net.http_get('https://pinaschat.vercel.app/api/cron/publish') $$);
+  $$ select net.http_get('https://pinaschat.vercel.app/api/cron/publish?src=v2') $$);

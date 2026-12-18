@@ -1,0 +1,160 @@
+// Troca o Supabase do painel: copia tudo, confere, atualiza a Vercel e publica.
+// Uso: node scripts/migrar-supabase.js   (pede as 2 chaves do projeto novo e a senha do painel)
+// O projeto antigo só é lido. As chaves antigas ficam em .env.antigo.
+const { createClient } = require("@supabase/supabase-js");
+const { spawnSync } = require("child_process");
+const fs = require("fs");
+
+const urlB = "https://ndrfvtfcomrdinundqbi.supabase.co";
+const OLD = fs.existsSync(".env.antigo") ? ".env.antigo" : ".env.local";
+
+function env(file) {
+  const out = {};
+  for (const l of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const m = l.match(/^\s*([\w.-]+)\s*=\s*(.*)$/);
+    if (m) out[m[1]] = m[2].trim().replace(/^"|"$/g, "");
+  }
+  return out;
+}
+
+// pergunta sem mostrar o que foi colado
+function ask(label) {
+  return new Promise((res) => {
+    process.stdout.write(label);
+    const i = process.stdin;
+    let v = "";
+    i.setRawMode(true); i.resume(); i.setEncoding("utf8");
+    const on = (d) => {
+      for (const c of d.replace(/\x1b\[20[01]~/g, "")) {
+        if (c === "\u0003") process.exit(1);
+        if (c === "\r" || c === "\n") {
+          if (!v.trim()) continue;
+          i.setRawMode(false); i.pause(); i.off("data", on);
+          process.stdout.write(" ok\n");
+          return res(v.trim());
+        }
+        if (c === "\b" || c === "\x7f") v = v.slice(0, -1);
+        else v += c;
+      }
+    };
+    i.on("data", on);
+  });
+}
+
+function vercel(args, input) {
+  const r = spawnSync("vercel " + args, { shell: true, input, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`vercel ${args.split(" ").slice(0, 3).join(" ")} falhou: ${(r.stderr || "").slice(-400)}`);
+}
+
+const opt = { auth: { persistSession: false } };
+const A = env(OLD), urlA = A.NEXT_PUBLIC_SUPABASE_URL;
+if (urlA === urlB) throw new Error("O .env já aponta para o projeto novo");
+const a = createClient(urlA, A.SUPABASE_SERVICE_ROLE_KEY, opt);
+let b;
+// compara só as colunas que existem no antigo, com chaves em ordem
+const canon = (v) => Array.isArray(v) ? v.map(canon)
+  : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v;
+const same = (src, dst) => !!dst && Object.keys(src).every((k) => JSON.stringify(canon(src[k])) === JSON.stringify(canon(dst[k])));
+const ok = (r, what) => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
+
+// ordem respeita as chaves estrangeiras
+const TABLES = [["ig_accounts", "id"], ["folders", "id"], ["automations", "id"], ["contacts", "id"],
+  ["posts", "id"], ["tiktok_accounts", "user_id"], ["processed_events", "key"], ["events", "id"]];
+
+async function all(sb, t, key) {
+  const rows = [];
+  for (let i = 0; ; i += 500) {
+    const d = ok(await sb.from(t).select("*").order(key).range(i, i + 499), `ler ${t}`);
+    rows.push(...d);
+    if (d.length < 500) return rows;
+  }
+}
+
+async function listFiles(sb, dir = "") {
+  const out = [];
+  for (let offset = 0; ; offset += 100) {
+    const d = ok(await sb.storage.from("media").list(dir, { limit: 100, offset }), "listar mídia");
+    for (const f of d) {
+      const p = dir ? `${dir}/${f.name}` : f.name;
+      if (f.id) out.push({ path: p, type: f.metadata?.mimetype, size: f.metadata?.size });
+      else out.push(...(await listFiles(sb, p)));
+    }
+    if (d.length < 100) return out;
+  }
+}
+
+async function copyFiles() {
+  const src = await listFiles(a);
+  const done = new Map((await listFiles(b)).map((f) => [f.path, f.size]));
+  for (const f of src) {
+    if (done.get(f.path) === f.size) continue;
+    const blob = ok(await a.storage.from("media").download(f.path), `baixar ${f.path}`);
+    ok(await b.storage.from("media").upload(f.path, Buffer.from(await blob.arrayBuffer()), { contentType: f.type, upsert: true }), `subir ${f.path}`);
+  }
+  const now = new Map((await listFiles(b)).map((f) => [f.path, f.size]));
+  const bad = src.filter((f) => now.get(f.path) !== f.size).length;
+  console.log(`  mídia: ${src.length} arquivos, ${bad} com problema`);
+  return bad;
+}
+
+// links de mídia passam a apontar para o projeto novo
+const read = async (t, key) => JSON.parse(JSON.stringify(await all(a, t, key)).split(urlA).join(urlB));
+
+async function copyTables() {
+  let bad = 0;
+  for (const [t, key] of TABLES) {
+    const rows = await read(t, key);
+    for (let i = 0; i < rows.length; i += 200) ok(await b.from(t).upsert(rows.slice(i, i + 200), { onConflict: key }), `gravar ${t}`);
+    const got = new Map((await all(b, t, key)).map((r) => [String(r[key]), r]));
+    const diff = rows.filter((r) => !same(r, got.get(String(r[key])))).length;
+    bad += diff;
+    console.log(`  ${t}: ${rows.length} copiados, ${diff} diferentes`);
+  }
+  return bad;
+}
+
+(async () => {
+  console.log("As chaves estão em Project Settings > API Keys do projeto Pinas. Nada do que você colar aparece aqui.\n");
+  const pub = await ask("1) Cole a chave PÚBLICA (publishable ou anon) e aperte Enter:");
+  const sec = await ask("2) Cole a chave SECRETA (secret ou service_role) e aperte Enter:");
+  if (pub === sec) throw new Error("As duas chaves são iguais");
+  if (/^sb_secret_/.test(pub)) throw new Error("A primeira chave é a secreta: rode de novo na ordem certa");
+  const r = await fetch(`${urlB}/auth/v1/settings`, { headers: { apikey: pub } });
+  if (!r.ok) throw new Error("Chave pública recusada pelo projeto novo");
+  b = createClient(urlB, sec, opt);
+  const have = new Set(ok(await b.auth.admin.listUsers(), "chave secreta").users.map((u) => u.id));
+  let pw;
+  for (;;) {
+    pw = await ask("3) Crie a senha do painel (mínimo 8 caracteres):");
+    if (pw.length >= 8 && pw === (await ask("   Repita a senha:"))) break;
+    console.log("   Senha curta ou diferente, tente de novo.");
+  }
+
+  console.log("\nCopiando...");
+  for (const u of ok(await a.auth.admin.listUsers(), "usuários").users) {
+    if (have.has(u.id)) ok(await b.auth.admin.updateUserById(u.id, { password: pw }), "senha");
+    else ok(await b.auth.admin.createUser({ id: u.id, email: u.email, email_confirm: true, password: pw }), "criar usuário");
+  }
+  const bad = (await copyFiles()) + (await copyTables());
+  if (bad) throw new Error("A cópia não bateu. Parei antes de trocar o painel; nada mudou no ar.");
+
+  console.log("\nTrocando a Vercel e publicando (1 a 2 min)...");
+  vercel("env update NEXT_PUBLIC_SUPABASE_URL --environment production --yes", urlB);
+  vercel("env update NEXT_PUBLIC_SUPABASE_ANON_KEY --environment production --yes", pub);
+  vercel("env update SUPABASE_SERVICE_ROLE_KEY --environment production --yes", sec);
+  vercel("deploy --prod --yes");
+
+  // o que chegou no banco antigo durante a troca
+  for (const [t, key] of [["contacts", "user_id,igsid"], ["processed_events", "key"], ["events", "id"]]) {
+    const rows = await read(t, key.split(",")[0]);
+    if (rows.length) ok(await b.from(t).upsert(rows, { onConflict: key, ignoreDuplicates: true }), `final ${t}`);
+  }
+
+  if (OLD === ".env.local") fs.copyFileSync(".env.local", ".env.antigo");
+  const NEW = { NEXT_PUBLIC_SUPABASE_URL: urlB, NEXT_PUBLIC_SUPABASE_ANON_KEY: pub, SUPABASE_SERVICE_ROLE_KEY: sec };
+  fs.writeFileSync(".env.local", fs.readFileSync(".env.local", "utf8").split(/\r?\n/).map((l) => {
+    const k = l.split("=")[0].trim();
+    return NEW[k] ? `${k}=${NEW[k]}` : l;
+  }).join("\n"));
+  console.log("\nPRONTO: painel no banco novo. Entre em https://pinaschat.vercel.app com a senha que você criou.");
+})().catch((e) => { console.error("\nPAROU: " + e.message); process.exit(1); });

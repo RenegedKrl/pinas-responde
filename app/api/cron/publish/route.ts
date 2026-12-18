@@ -6,6 +6,8 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 // Chamado a cada minuto pelo pg_cron do Supabase. Só processa posts já aprovados e vencidos.
-export async function GET() {
+// O banco antigo ainda chama esta rota sem "src": ignora, para não publicar em dobro.
+export async function GET(req: Request) {
+  if (new URL(req.url).searchParams.get("src") !== "v2") return NextResponse.json({ skipped: true });
   return NextResponse.json(await runDue());
 }
