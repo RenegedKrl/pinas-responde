@@ -1,6 +1,14 @@
 # Pinas Responde
 
+**Português** · [English](README.en.md)
+
 Automação estilo ManyChat para Instagram: comentário com palavra-chave → resposta pública + direct com botão → sequência (texto, link, imagem, vídeo, áudio, espera). Roda 24h na Vercel usando a API oficial e gratuita da Meta.
+
+![Demonstração ilustrativa](docs/demo-pt.gif)
+
+[Assista ao tutorial de 50 segundos](docs/tutorial-pt.mp4)
+
+> Projeto em fase inicial. [Contribuições são bem-vindas](CONTRIBUTING.md).
 
 ## Como funciona
 1. Alguém comenta num post escolhido com uma palavra-chave.
@@ -26,13 +34,14 @@ Antes de começar, faça um **fork** deste repositório na sua conta do GitHub.
 - Em Project Settings, copie a URL, a chave pública (anon/publishable) e a chave secreta (service role/secret). A secreta só pode ir na variável `SUPABASE_SERVICE_ROLE_KEY`.
 
 ### 2. Vercel
-- Add New → Project → importe o **seu fork** → Deploy.
-- Settings → Environment Variables: preencha com base em `.env.example`, com `APP_URL=https://SEU-APP.vercel.app`. QStash, TikTok, LinkedIn e CallMeBot são opcionais.
+- Add New → Project → importe o **seu fork**, mas ainda não clique em Deploy.
+- Em Environment Variables, preencha com base em `.env.example`, com `APP_URL=https://SEU-APP.vercel.app`. QStash, TikTok, LinkedIn e CallMeBot são opcionais.
 - Para `TOKEN_ENC_KEY`, `CRON_SECRET` e `WEBHOOK_VERIFY_TOKEN`, gere um valor diferente para cada:
   ```bash
   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
   ```
-- Redeploy.
+- Clique em **Deploy**. Sem `NEXT_PUBLIC_SUPABASE_URL`, a compilação falha.
+- Se o endereço final for diferente do que você colocou em `APP_URL`, corrija a variável e faça Redeploy.
 
 ### 3. Terminar o Supabase
 Agora que você já tem o endereço do app:
