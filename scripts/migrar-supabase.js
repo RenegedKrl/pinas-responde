@@ -56,7 +56,7 @@ let b;
 const canon = (v) => Array.isArray(v) ? v.map(canon)
   : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v;
 const same = (src, dst) => !!dst && Object.keys(src).every((k) => JSON.stringify(canon(src[k])) === JSON.stringify(canon(dst[k])));
-const ok = (r, what) => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
+const ok = (r, what) => { if (r.error) throw new Error(`${what}: ${r.error.message || "sem mensagem"} (código ${r.error.statusCode || r.error.status || r.error.name || "?"})`); return r.data; };
 
 // ordem respeita as chaves estrangeiras
 const TABLES = [["ig_accounts", "id"], ["folders", "id"], ["automations", "id"], ["contacts", "id"],
@@ -84,17 +84,31 @@ async function listFiles(sb, dir = "") {
   }
 }
 
+// falha de rede ou do Supabase: tenta de novo com espera crescente
+async function retry(fn) {
+  for (let i = 1; ; i++) {
+    try { return await fn(); } catch (e) {
+      if (i === 6) throw e;
+      await new Promise((r) => setTimeout(r, i * 3000));
+    }
+  }
+}
+
 async function copyFiles() {
   const src = await listFiles(a);
   const done = new Map((await listFiles(b)).map((f) => [f.path, f.size]));
-  for (const f of src) {
-    if (done.get(f.path) === f.size) continue;
-    const blob = ok(await a.storage.from("media").download(f.path), `baixar ${f.path}`);
-    ok(await b.storage.from("media").upload(f.path, Buffer.from(await blob.arrayBuffer()), { contentType: f.type, upsert: true }), `subir ${f.path}`);
+  const todo = src.filter((f) => done.get(f.path) !== f.size);
+  let n = 0;
+  for (const f of todo) {
+    await retry(async () => {
+      const blob = ok(await a.storage.from("media").download(f.path), `baixar ${f.path}`);
+      ok(await b.storage.from("media").upload(f.path, Buffer.from(await blob.arrayBuffer()), { contentType: f.type, upsert: true }), `subir ${f.path}`);
+    });
+    process.stdout.write(`\r  mídia: ${++n}/${todo.length} enviados`);
   }
   const now = new Map((await listFiles(b)).map((f) => [f.path, f.size]));
   const bad = src.filter((f) => now.get(f.path) !== f.size).length;
-  console.log(`  mídia: ${src.length} arquivos, ${bad} com problema`);
+  console.log(`\n  mídia: ${src.length} arquivos, ${bad} com problema`);
   return bad;
 }
 
@@ -119,7 +133,14 @@ async function copyTables() {
   // aceita a chave mesmo se vier com aspas, espaços ou colada duas vezes
   const pick = (v, kind) => (v.match(new RegExp(`sb_${kind}_(?:(?!sb_)[\\w-])+`)) || v.match(/eyJ[\w-]+\.[\w-]+\.[\w-]+?(?=eyJ|[^\w-]|$)/) || [""])[0];
   let pub, sec, have;
-  for (;;) {
+  const saved = fs.existsSync(".env.novo") ? env(".env.novo") : {};
+  if (saved.SECRET) {
+    ({ PUBLIC: pub, SECRET: sec } = saved);
+    b = createClient(urlB, sec, opt);
+    have = new Set(ok(await b.auth.admin.listUsers(), "chave guardada").users.map((u) => u.id));
+    console.log("Usando as chaves que você já colou.\n");
+  }
+  while (!sec) {
     const v = await ask("1) Cole a chave PÚBLICA (começa com sb_publishable_) e aperte Enter:\n   ");
     pub = pick(v, "publishable");
     if (/sb_secret_/.test(v)) { console.log("   Essa é a SECRETA. Copie a da parte Publishable key."); continue; }
@@ -128,7 +149,7 @@ async function copyTables() {
     if (r.ok) { console.log("   Chave pública certa!\n"); break; }
     console.log(`   O projeto Pinas não aceitou essa chave (código ${r.status}). Copie pelo ícone, inteira, e cole só uma vez.`);
   }
-  for (;;) {
+  while (!have) {
     const v = await ask("2) Cole a chave SECRETA (começa com sb_secret_) e aperte Enter:\n   ");
     sec = pick(v, "secret");
     if (/sb_publishable_/.test(v)) { console.log("   Essa é a PÚBLICA. Copie a da parte Secret keys."); continue; }
@@ -138,6 +159,7 @@ async function copyTables() {
     if (!r.error) { have = new Set(r.data.users.map((u) => u.id)); console.log("   Chave secreta certa!\n"); break; }
     console.log(`   O projeto Pinas não aceitou essa chave (${r.error.message}). Copie pelo ícone e cole só uma vez.`);
   }
+  fs.writeFileSync(".env.novo", `PUBLIC=${pub}\nSECRET=${sec}\n`);
   let pw;
   for (;;) {
     pw = await ask("3) Crie a senha do painel (mínimo 8 caracteres):");
@@ -171,5 +193,6 @@ async function copyTables() {
     const k = l.split("=")[0].trim();
     return NEW[k] ? `${k}=${NEW[k]}` : l;
   }).join("\n"));
+  fs.rmSync(".env.novo", { force: true });
   console.log("\nPRONTO: painel no banco novo. Entre em https://pinaschat.vercel.app com a senha que você criou.");
 })().catch((e) => { console.error("\nPAROU: " + e.message); process.exit(1); });
