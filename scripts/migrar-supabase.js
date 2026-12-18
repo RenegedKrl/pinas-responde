@@ -4,6 +4,7 @@
 const { createClient } = require("@supabase/supabase-js");
 const { spawnSync } = require("child_process");
 const fs = require("fs");
+process.chdir(require("path").join(__dirname, ".."));
 
 const urlB = "https://ndrfvtfcomrdinundqbi.supabase.co";
 const OLD = fs.existsSync(".env.antigo") ? ".env.antigo" : ".env.local";
